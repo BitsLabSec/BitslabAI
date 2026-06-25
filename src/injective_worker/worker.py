@@ -5,7 +5,26 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .detector import INJECTIVE_CHECKLIST, Finding, PrecompileHit, scan_path
+from .detector import (
+    INJECTIVE_CHECKLIST,
+    Finding,
+    PrecompileHit,
+    discover_solidity_files,
+    scan_path,
+)
+from .methodology import public_methodology, public_scope_notes
+
+
+@dataclass(frozen=True)
+class ScanSummary:
+    files_scanned: int
+    precompile_references: int
+    injective_specific_findings: int
+    high_or_above: int
+    medium_or_above: int
+
+    def to_dict(self) -> dict[str, int]:
+        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -14,8 +33,11 @@ class ScanResult:
     source: str
     generated_at: str
     chain_profile: str
+    summary: ScanSummary
     precompile_hits: list[PrecompileHit]
     findings: list[Finding]
+    methodology: list[str]
+    scope_notes: list[str]
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -23,9 +45,12 @@ class ScanResult:
             "source": self.source,
             "generated_at": self.generated_at,
             "chain_profile": self.chain_profile,
+            "summary": self.summary.to_dict(),
             "precompile_hits": [hit.to_dict() for hit in self.precompile_hits],
             "findings": [finding.to_dict() for finding in self.findings],
             "checklist": [asdict(item) for item in INJECTIVE_CHECKLIST],
+            "methodology": self.methodology,
+            "scope_notes": self.scope_notes,
         }
 
 
@@ -33,14 +58,28 @@ def run_scan(source: Path, *, project_name: str | None = None) -> ScanResult:
     source = source.resolve()
     if not source.exists():
         raise FileNotFoundError(f"Source path does not exist: {source}")
+    files_scanned = len(discover_solidity_files(source))
     precompile_hits, findings = scan_path(source)
+    high_or_above = sum(1 for finding in findings if finding.severity in {"Critical", "High"})
+    medium_or_above = sum(
+        1 for finding in findings if finding.severity in {"Critical", "High", "Medium"}
+    )
     return ScanResult(
         project_name=project_name or source.name,
         source=str(source),
         generated_at=datetime.now(UTC).isoformat(),
         chain_profile="Injective EVM",
+        summary=ScanSummary(
+            files_scanned=files_scanned,
+            precompile_references=len(precompile_hits),
+            injective_specific_findings=len(findings),
+            high_or_above=high_or_above,
+            medium_or_above=medium_or_above,
+        ),
         precompile_hits=precompile_hits,
         findings=findings,
+        methodology=public_methodology(),
+        scope_notes=public_scope_notes(),
     )
 
 
@@ -67,8 +106,19 @@ def render_markdown(result: ScanResult) -> str:
         f"- Chain profile: `{result.chain_profile}`",
         f"- Source: `{result.source}`",
         f"- Generated: `{result.generated_at}`",
-        f"- Injective precompile references: `{len(result.precompile_hits)}`",
-        f"- Injective-specific findings: `{len(result.findings)}`",
+        f"- Solidity files scanned: `{result.summary.files_scanned}`",
+        f"- Injective precompile references: `{result.summary.precompile_references}`",
+        f"- Injective-specific findings: `{result.summary.injective_specific_findings}`",
+        f"- High or above: `{result.summary.high_or_above}`",
+        f"- Medium or above: `{result.summary.medium_or_above}`",
+        "",
+        "## Scope",
+        "",
+        *[f"- {note}" for note in result.scope_notes],
+        "",
+        "## Methodology",
+        "",
+        *[f"{index}. {step}" for index, step in enumerate(result.methodology, 1)],
         "",
         "## Severity Summary",
         "",

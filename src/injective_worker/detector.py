@@ -97,7 +97,7 @@ _PRECOMPILES = {
 
 
 def scan_path(source: Path) -> tuple[list[PrecompileHit], list[Finding]]:
-    files = list(_iter_solidity_files(source))
+    files = discover_solidity_files(source)
     hits: list[PrecompileHit] = []
     findings: list[Finding] = []
     for file_path in files:
@@ -106,6 +106,10 @@ def scan_path(source: Path) -> tuple[list[PrecompileHit], list[Finding]]:
         hits.extend(_detect_precompile_hits(relative_path, text))
         findings.extend(_detect_findings(relative_path, text))
     return hits, findings
+
+
+def discover_solidity_files(source: Path) -> list[Path]:
+    return list(_iter_solidity_files(source))
 
 
 def _iter_solidity_files(source: Path):
